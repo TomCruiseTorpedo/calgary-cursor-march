@@ -18,6 +18,7 @@ export default function Home() {
     resolvedCategory,
     previewUrl,
     resetFlow,
+    retryScan,
     runClassification,
     pickCategory,
   } = useScanFlow();
@@ -26,6 +27,11 @@ export default function Home() {
     resetFlow();
     setResetKey((k) => k + 1);
   }, [resetFlow]);
+
+  const handleRetryScan = useCallback(() => {
+    retryScan();
+    setResetKey((k) => k + 1);
+  }, [retryScan]);
 
   const handleCapture = useCallback(
     (dataUrl: string) => {
@@ -116,6 +122,7 @@ export default function Home() {
                 <CategoryFallback
                   message={classification?.summary}
                   onSelectCategory={pickCategory}
+                  onRetryScan={handleRetryScan}
                 />
               </div>
             )}

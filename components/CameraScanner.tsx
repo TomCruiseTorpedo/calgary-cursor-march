@@ -9,6 +9,24 @@ type Props = {
   resetToken?: number;
 };
 
+async function getVideoStream(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: "user",
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+  } catch {
+    return await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: false,
+    });
+  }
+}
+
 export function CameraScanner({
   onCapture,
   onStreamError,
@@ -19,46 +37,57 @@ export function CameraScanner({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [ready, setReady] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [started, setStarted] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    const videoEl = videoRef.current;
-
-    async function start() {
-      setReady(false);
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false,
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        if (!videoEl) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        videoEl.srcObject = stream;
-        await videoEl.play();
-        setReady(true);
-      } catch {
-        onStreamError(
-          "Camera unavailable or permission denied — use demo chips or upload a photo below.",
-        );
-      }
+  const stopStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    const v = videoRef.current;
+    if (v) {
+      v.srcObject = null;
     }
+    setReady(false);
+    setStarted(false);
+  }, []);
 
-    void start();
+  /** Reset when parent remounts flow (Scan another) */
+  useEffect(() => {
+    stopStream();
+  }, [resetToken, stopStream]);
 
-    return () => {
-      cancelled = true;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-      if (videoEl) videoEl.srcObject = null;
-    };
-  }, [onStreamError, resetToken]);
+  const startCamera = useCallback(async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      onStreamError(
+        "This browser does not support camera access — use demo chips or upload a photo.",
+      );
+      return;
+    }
+    setStarting(true);
+    stopStream();
+    try {
+      const stream = await getVideoStream();
+      const videoEl = videoRef.current;
+      if (!videoEl) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      videoEl.srcObject = stream;
+      videoEl.muted = true;
+      videoEl.setAttribute("playsinline", "");
+      await videoEl.play();
+      setStarted(true);
+      setReady(true);
+    } catch (err) {
+      console.error("[CameraScanner]", err);
+      onStreamError(
+        "Camera unavailable or permission denied — use demo chips or upload a photo below.",
+      );
+    } finally {
+      setStarting(false);
+    }
+  }, [onStreamError, stopStream]);
 
   const captureFrame = useCallback(() => {
     const video = videoRef.current;
@@ -99,9 +128,25 @@ export function CameraScanner({
           className="aspect-video w-full object-cover opacity-95"
           playsInline
           muted
+          autoPlay
           aria-label="Live camera preview"
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-zinc-950/80 via-transparent to-zinc-950/30" />
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-t from-zinc-950/80 via-transparent to-zinc-950/30" />
+        {!started && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-zinc-950/90 px-4 text-center">
+            <p className="text-sm text-zinc-400">
+              Chrome needs your click to turn on the camera (browser security).
+            </p>
+            <button
+              type="button"
+              onClick={() => void startCamera()}
+              disabled={starting}
+              className="rounded-xl bg-emerald-500 px-6 py-3 text-sm font-semibold text-emerald-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:opacity-60"
+            >
+              {starting ? "Starting…" : "Start camera"}
+            </button>
+          </div>
+        )}
         <canvas ref={canvasRef} className="hidden" />
       </div>
 
@@ -115,11 +160,21 @@ export function CameraScanner({
           Scan object
         </button>
         <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
+          {started && (
+            <button
+              type="button"
+              onClick={() => void startCamera()}
+              disabled={starting}
+              className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/10"
+            >
+              Restart camera
+            </button>
+          )}
           <span className="hidden sm:inline">Or</span>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-400 disabled:opacity-40"
+            className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-400"
           >
             Upload a photo
           </button>

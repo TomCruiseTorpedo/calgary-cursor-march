@@ -60,6 +60,14 @@ export function useScanFlow() {
     setPhase("result");
   }, []);
 
+  /** Go back to scan/upload after an uncertain read (unknown) without picking a category */
+  const retryScan = useCallback(() => {
+    setPhase("idle");
+    setClassification(null);
+    setResolvedCategory(null);
+    setPreviewUrl(null);
+  }, []);
+
   return {
     phase,
     webcamError,
@@ -68,6 +76,7 @@ export function useScanFlow() {
     resolvedCategory,
     previewUrl,
     resetFlow,
+    retryScan,
     runClassification,
     pickCategory,
   };
